@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>商品ステッカー自動生成</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/xlsx/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://unpkg.com/file-saver@2.0.5/dist/FileSaver.min.js"></script>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #10b981;
+      --success-light: #d1fae5;
+      --warning: #f59e0b;
+      --warning-light: #fef3c7;
+      --error: #ef4444;
+      --error-light: #fee2e2;
+      --gray-50: #f9fafb;
+      --gray-100: #f3f4f6;
+      --gray-200: #e5e7eb;
+      --gray-300: #d1d5db;
+      --gray-400: #9ca3af;
+      --gray-500: #6b7280;
+      --gray-600: #4b5563;
+      --gray-700: #374151;
+      --gray-800: #1f2937;
+      --gray-900: #111827;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background-color: var(--gray-50);
+      color: var(--gray-800);
+      line-height: 1.5;
+    }
+
+    .app { min-height: 100vh; display: flex; flex-direction: column; }
+
+    .app-header {
+      background: linear-gradient(135deg, var(--primary) 0%, #1e40af 100%);
+      color: white;
+      padding: 2rem;
+      text-align: center;
+    }
+
+    .app-header h1 { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.5rem; }
+    .app-subtitle { opacity: 0.9; font-size: 0.95rem; }
+
+    .app-main {
+      flex: 1;
+      padding: 2rem;
+      max-width: 1200px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .app-footer {
+      background: var(--gray-800);
+      color: var(--gray-400);
+      padding: 1rem;
+      text-align: center;
+      font-size: 0.875rem;
+    }
+
+    .step-indicator {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin-bottom: 2rem;
+      padding: 1rem;
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .step { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+
+    .step-number {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: var(--gray-200);
+      color: var(--gray-500);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 600;
+      font-size: 0.875rem;
+      transition: all 0.3s;
+    }
+
+    .step.active .step-number { background: var(--primary); color: white; }
+    .step.completed .step-number { background: var(--success); color: white; }
+    .step-label { font-size: 0.75rem; color: var(--gray-500); font-weight: 500; }
+    .step.active .step-label { color: var(--primary); }
+    .step.completed .step-label { color: var(--success); }
+
+    .step-connector {
+      width: 40px;
+      height: 2px;
+      background: var(--gray-200);
+      margin: 0 0.25rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .content-area {
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+      padding: 2rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1.5rem;
+      font-size: 0.95rem;
+      font-weight: 500;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-secondary { background: var(--gray-100); color: var(--gray-700); }
+    .btn-secondary:hover:not(:disabled) { background: var(--gray-200); }
+    .btn-warning { background: var(--warning); color: white; }
+    .btn-warning:hover:not(:disabled) { background: #d97706; }
+    .btn-text { background: transparent; color: var(--gray-600); }
+    .btn-text:hover { color: var(--primary); }
+    .btn-sm { padding: 0.4rem 0.75rem; font-size: 0.8rem; }
+    .btn-outline { background: white; border: 1px solid var(--gray-300); color: var(--gray-700); }
+    .btn-outline:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+
+    .file-upload-container { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; }
+
+    .file-upload-area {
+      width: 100%;
+      max-width: 500px;
+      border: 2px dashed var(--gray-300);
+      border-radius: 12px;
+      padding: 3rem 2rem;
+      text-align: center;
+      transition: all 0.3s;
+      cursor: pointer;
+    }
+
+    .file-upload-area:hover, .file-upload-area.dragging {
+      border-color: var(--primary);
+      background: var(--gray-50);
+    }
+
+    .file-upload-area.loading { pointer-events: none; }
+    .upload-icon { color: var(--gray-400); margin-bottom: 1rem; }
+    .upload-text { color: var(--gray-600); margin-bottom: 1rem; }
+
+    .file-select-button {
+      display: inline-block;
+      padding: 0.75rem 1.5rem;
+      background: var(--primary);
+      color: white;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: 500;
+      transition: background 0.2s;
+    }
+
+    .file-select-button:hover { background: var(--primary-hover); }
+    .file-hint { color: var(--gray-400); font-size: 0.85rem; margin-top: 0.75rem; }
+    .sample-download { margin-top: 0.5rem; }
+
+    .sample-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      background: transparent;
+      border: 1px solid var(--gray-300);
+      border-radius: 6px;
+      color: var(--gray-600);
+      cursor: pointer;
+      font-size: 0.875rem;
+      transition: all 0.2s;
+    }
+
+    .sample-button:hover { border-color: var(--primary); color: var(--primary); }
+
+    .column-info {
+      background: var(--gray-50);
+      padding: 1rem 1.5rem;
+      border-radius: 8px;
+      max-width: 400px;
+    }
+
+    .column-info h4 { font-size: 0.9rem; color: var(--gray-700); margin-bottom: 0.75rem; }
+    .column-info ul { list-style: none; font-size: 0.875rem; color: var(--gray-600); }
+    .column-info li { padding: 0.25rem 0; }
+
+    .loading-spinner { display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+
+    .spinner {
+      width: 40px;
+      height: 40px;
+      border: 3px solid var(--gray-200);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .error-message {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.75rem;
+      background: var(--error-light);
+      color: var(--error);
+      padding: 1rem 1.5rem;
+      border-radius: 8px;
+      margin-top: 1rem;
+      max-width: 500px;
+    }
+
+    .error-message pre { font-family: inherit; white-space: pre-wrap; margin: 0; font-size: 0.9rem; }
+
+    .duplicate-warning { max-width: 600px; margin: 0 auto; }
+    .warning-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+    .warning-icon { color: var(--warning); }
+    .warning-header h3 { color: var(--gray-800); }
+    .warning-summary { color: var(--gray-600); margin-bottom: 1.5rem; }
+
+    .duplicate-list {
+      max-height: 300px;
+      overflow-y: auto;
+      background: var(--gray-50);
+      border-radius: 8px;
+      padding: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .duplicate-item { padding: 0.75rem 0; border-bottom: 1px solid var(--gray-200); }
+    .duplicate-item:last-child { border-bottom: none; }
+    .duplicate-jan { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
+
+    .badge {
+      font-size: 0.75rem;
+      padding: 0.2rem 0.5rem;
+      background: var(--warning-light);
+      color: var(--warning);
+      border-radius: 4px;
+      font-weight: 500;
+    }
+
+    .duplicate-products { list-style: none; font-size: 0.875rem; color: var(--gray-600); margin-left: 1rem; }
+    .duplicate-products li { padding: 0.25rem 0; }
+    .product-row { color: var(--gray-400); margin-right: 0.5rem; }
+    .product-size { color: var(--gray-400); }
+    .warning-actions { display: flex; gap: 1rem; justify-content: flex-end; flex-wrap: wrap; }
+
+    .jan-check-success { text-align: center; padding: 2rem; }
+    .success-icon { color: var(--success); margin-bottom: 1rem; }
+    .jan-check-success h3 { color: var(--success); margin-bottom: 0.5rem; }
+    .jan-check-success p { color: var(--gray-600); margin-bottom: 1.5rem; }
+
+    .preview-layout { display: grid; grid-template-columns: 1fr 280px; gap: 2rem; }
+    .preview-main { min-width: 0; }
+    .preview-sidebar { background: var(--gray-50); padding: 1rem; border-radius: 8px; }
+    .preview-sidebar h4 { font-size: 0.9rem; color: var(--gray-700); margin-bottom: 1rem; }
+    .preview-note { font-size: 0.75rem; color: var(--gray-500); margin-top: 1rem; }
+
+    .data-preview .preview-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .stat-badge {
+      background: var(--primary);
+      color: white;
+      padding: 0.4rem 0.8rem;
+      border-radius: 20px;
+      font-size: 0.875rem;
+    }
+
+    .search-bar { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
+
+    .search-bar input {
+      flex: 1;
+      min-width: 200px;
+      padding: 0.6rem 1rem;
+      border: 1px solid var(--gray-300);
+      border-radius: 6px;
+      font-size: 0.9rem;
+    }
+
+    .search-bar input:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+
+    .search-result-count { font-size: 0.875rem; color: var(--gray-500); }
+
+    .table-container {
+      overflow-x: auto;
+      border: 1px solid var(--gray-200);
+      border-radius: 8px;
+      margin-bottom: 1rem;
+    }
+
+    .data-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    .data-table th, .data-table td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid var(--gray-200); }
+    .data-table th { background: var(--gray-50); font-weight: 600; color: var(--gray-700); white-space: nowrap; }
+    .data-table tr:hover { background: var(--gray-50); }
+    .col-no { width: 50px; color: var(--gray-400); }
+    .col-name { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .col-size { width: 80px; }
+    .col-jan { width: 140px; }
+    .col-jan code { font-family: 'SF Mono', 'Monaco', monospace; background: var(--gray-100); padding: 0.2rem 0.4rem; border-radius: 4px; }
+    .col-country { width: 120px; }
+
+    .pagination { display: flex; align-items: center; justify-content: center; gap: 0.5rem; margin-bottom: 1.5rem; }
+
+    .page-btn {
+      width: 32px;
+      height: 32px;
+      border: 1px solid var(--gray-300);
+      border-radius: 6px;
+      background: white;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .page-btn:hover:not(:disabled) { border-color: var(--primary); color: var(--primary); }
+    .page-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .page-info { padding: 0 1rem; color: var(--gray-600); font-size: 0.875rem; }
+    .preview-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+
+    .sticker-preview { display: flex; flex-direction: column; align-items: center; }
+
+    .sticker-card {
+      width: 200px;
+      height: 120px;
+      background: white;
+      border: 1px solid var(--gray-200);
+      border-radius: 4px;
+      padding: 8px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .barcode-container { height: 44px; position: relative; margin-bottom: 4px; }
+    .barcode-bar { position: absolute; top: 0; height: 100%; background: black; }
+    .barcode-error { color: var(--error); font-size: 0.7rem; text-align: center; padding-top: 15px; }
+    .jan-code { text-align: center; font-family: 'SF Mono', monospace; font-size: 0.7rem; font-weight: 600; margin-bottom: 4px; }
+    .product-name { font-size: 0.6rem; color: var(--gray-700); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: auto; }
+    .bottom-row { display: flex; justify-content: space-between; font-size: 0.55rem; }
+    .size { font-weight: 600; }
+    .country { color: var(--gray-500); }
+    .sticker-dimensions { margin-top: 0.5rem; font-size: 0.75rem; color: var(--gray-400); }
+
+    .generation-progress { text-align: center; padding: 2rem; }
+    .progress-header h3 { margin-bottom: 1.5rem; color: var(--gray-800); }
+    .progress-container { max-width: 400px; margin: 0 auto 1.5rem; }
+    .progress-bar { height: 8px; background: var(--gray-200); border-radius: 4px; overflow: hidden; margin-bottom: 0.5rem; }
+    .progress-fill { height: 100%; background: var(--primary); transition: width 0.3s ease; }
+    .progress-fill.completed { background: var(--success); }
+    .progress-fill.error { background: var(--error); }
+    .progress-text { display: flex; justify-content: space-between; font-size: 0.875rem; color: var(--gray-600); }
+    .progress-animation { display: flex; flex-direction: column; align-items: center; gap: 1rem; margin-top: 2rem; }
+    .progress-animation p { color: var(--gray-500); }
+    .progress-complete { margin-top: 1rem; }
+    .complete-icon { color: var(--success); margin-bottom: 1rem; }
+    .progress-complete p { color: var(--gray-600); font-size: 1.1rem; }
+    .progress-error { color: var(--error); margin-top: 1rem; }
+
+    .download-panel { max-width: 800px; margin: 0 auto; }
+    .download-header { text-align: center; margin-bottom: 2rem; }
+    .download-header h3 { margin-bottom: 0.5rem; }
+    .download-summary { color: var(--gray-600); }
+    .download-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+
+    .download-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      padding: 1.5rem;
+      background: var(--gray-50);
+      border-radius: 12px;
+      gap: 1rem;
+    }
+
+    .download-card.main-download { background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%); }
+    .card-icon { color: var(--primary); }
+    .card-content h4 { font-size: 1rem; margin-bottom: 0.25rem; }
+    .card-content p { font-size: 0.85rem; color: var(--gray-600); }
+    .card-content small { color: var(--gray-400); }
+
+    .btn-spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      border-top-color: white;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+
+    .individual-downloads { border-top: 1px solid var(--gray-200); padding-top: 1.5rem; }
+    .individual-downloads h4 { margin-bottom: 1rem; color: var(--gray-700); }
+    .file-list { max-height: 300px; overflow-y: auto; border: 1px solid var(--gray-200); border-radius: 8px; }
+
+    .file-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--gray-100);
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .file-item:last-child { border-bottom: none; }
+    .file-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+    .file-name { font-weight: 500; font-size: 0.875rem; }
+    .file-product { font-size: 0.75rem; color: var(--gray-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-actions { display: flex; gap: 0.5rem; }
+    .file-list-note { padding: 1rem; text-align: center; color: var(--gray-500); font-size: 0.875rem; }
+    .download-footer { margin-top: 2rem; text-align: center; padding-top: 1.5rem; border-top: 1px solid var(--gray-200); }
+
+    @media (max-width: 768px) {
+      .preview-layout { grid-template-columns: 1fr; }
+      .preview-sidebar { order: -1; }
+      .warning-actions { flex-direction: column; }
+      .app-main { padding: 1rem; }
+      .content-area { padding: 1rem; }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useCallback, useMemo } = React;
+
+    // EAN-13 Barcode Generation
+    const L_CODES = { '0': '0001101', '1': '0011001', '2': '0010011', '3': '0111101', '4': '0100011', '5': '0110001', '6': '0101111', '7': '0111011', '8': '0110111', '9': '0001011' };
+    const G_CODES = { '0': '0100111', '1': '0110011', '2': '0011011', '3': '0100001', '4': '0011101', '5': '0111001', '6': '0000101', '7': '0010001', '8': '0001001', '9': '0010111' };
+    const R_CODES = { '0': '1110010', '1': '1100110', '2': '1101100', '3': '1000010', '4': '1011100', '5': '1001110', '6': '1010000', '7': '1000100', '8': '1001000', '9': '1110100' };
+    const PARITY_PATTERNS = { '0': 'LLLLLL', '1': 'LLGLGG', '2': 'LLGGLG', '3': 'LLGGGL', '4': 'LGLLGG', '5': 'LGGLLG', '6': 'LGGGLL', '7': 'LGLGLG', '8': 'LGLGGL', '9': 'LGGLGL' };
+
+    function generateEAN13Pattern(jan) {
+      if (jan.length !== 13) throw new Error('Invalid JAN code length');
+      const digits = jan.split('');
+      const parityPattern = PARITY_PATTERNS[digits[0]];
+      let pattern = '101';
+      for (let i = 0; i < 6; i++) {
+        const digit = digits[i + 1];
+        pattern += parityPattern[i] === 'L' ? L_CODES[digit] : G_CODES[digit];
+      }
+      pattern += '01010';
+      for (let i = 7; i < 13; i++) pattern += R_CODES[digits[i]];
+      pattern += '101';
+      return pattern;
+    }
+
+    // Excel Parser
+    const EXPECTED_HEADERS = {
+      name: ['名称', '商品名', 'name', 'Name', '品名'],
+      size: ['サイズ', 'size', 'Size', 'SIZE'],
+      jan: ['JAN', 'jan', 'JANコード', 'JAN_CODE', 'jancode'],
+      country: ['生産国', '原産国', 'country', 'Country', 'COUNTRY', 'made in']
+    };
+
+    function findColumnIndex(headers, expectedNames) {
+      for (let i = 0; i < headers.length; i++) {
+        const header = headers[i]?.toString().trim().toLowerCase();
+        if (expectedNames.some(name => header?.includes(name.toLowerCase()))) return i;
+      }
+      return -1;
+    }
+
+    function parseExcelFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+            const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+            if (jsonData.length < 2) { reject(new Error('Excelファイルにデータがありません。')); return; }
+            const headers = jsonData[0];
+            const nameIdx = findColumnIndex(headers, EXPECTED_HEADERS.name);
+            const sizeIdx = findColumnIndex(headers, EXPECTED_HEADERS.size);
+            const janIdx = findColumnIndex(headers, EXPECTED_HEADERS.jan);
+            const countryIdx = findColumnIndex(headers, EXPECTED_HEADERS.country);
+            const missingColumns = [];
+            if (nameIdx === -1) missingColumns.push('名称');
+            if (sizeIdx === -1) missingColumns.push('サイズ');
+            if (janIdx === -1) missingColumns.push('JAN');
+            if (countryIdx === -1) missingColumns.push('生産国');
+            if (missingColumns.length > 0) { reject(new Error(`必須列が見つかりません: ${missingColumns.join(', ')}`)); return; }
+            const products = [];
+            for (let i = 1; i < jsonData.length; i++) {
+              const row = jsonData[i];
+              if (!row || row.every(cell => !cell || cell.toString().trim() === '')) continue;
+              const name = row[nameIdx]?.toString().trim() || '';
+              const size = row[sizeIdx]?.toString().trim() || '';
+              const jan = row[janIdx]?.toString().trim().replace(/\D/g, '') || '';
+              const country = row[countryIdx]?.toString().trim() || '';
+              if (name && jan) products.push({ id: i, name, size, jan, country });
+            }
+            if (products.length === 0) { reject(new Error('有効なデータがありませんでした。')); return; }
+            resolve(products);
+          } catch (error) { reject(new Error(`Excelファイルの解析に失敗しました: ${error}`)); }
+        };
+        reader.onerror = () => reject(new Error('ファイルの読み込みに失敗しました。'));
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    function checkDuplicateJAN(products) {
+      const janMap = new Map();
+      for (const product of products) {
+        const existing = janMap.get(product.jan);
+        if (existing) existing.push(product);
+        else janMap.set(product.jan, [product]);
+      }
+      const duplicates = [];
+      for (const [jan, prods] of janMap.entries()) {
+        if (prods.length > 1) duplicates.push({ jan, products: prods });
+      }
+      return duplicates;
+    }
+
+    // PDF/SVG Generator
+    const STICKER_WIDTH_MM = 50, STICKER_HEIGHT_MM = 30, MARGIN = 3, BARCODE_HEIGHT_MM = 10, BARCODE_TOP_MARGIN = 2;
+
+    function generateBarcodeElements(jan, contentWidth, startX, topMargin, height) {
+      let elements = '';
+      try {
+        const pattern = generateEAN13Pattern(jan);
+        const barWidth = contentWidth / 95;
+        let currentX = startX;
+        for (const bit of pattern) {
+          if (bit === '1') elements += `<rect x="${currentX}" y="${topMargin}" width="${barWidth}" height="${height}" fill="black"/>`;
+          currentX += barWidth;
+        }
+      } catch (e) {
+        elements = `<rect x="${startX}" y="${topMargin}" width="${contentWidth}" height="${height}" fill="none" stroke="#ccc"/>`;
+      }
+      return elements;
+    }
+
+    function truncateText(text, maxWidth, fontSize) {
+      // Approximate: 1 Japanese char ≈ fontSize, 1 English char ≈ fontSize * 0.6
+      const getTextWidth = (str) => {
+        let width = 0;
+        for (const char of str) {
+          width += char.charCodeAt(0) > 127 ? fontSize : fontSize * 0.55;
+        }
+        return width;
+      };
+      if (getTextWidth(text) <= maxWidth) return text;
+      let truncated = text;
+      while (getTextWidth(truncated + '...') > maxWidth && truncated.length > 1) {
+        truncated = truncated.substring(0, truncated.length - 1);
+      }
+      return truncated + '...';
+    }
+
+    function generateStickerSVG(product) {
+      const escapeXml = (str) => str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const contentWidth = STICKER_WIDTH_MM - MARGIN * 2;
+      const barcodeElements = generateBarcodeElements(product.jan, contentWidth, MARGIN, BARCODE_TOP_MARGIN, BARCODE_HEIGHT_MM);
+      const janY = BARCODE_TOP_MARGIN + BARCODE_HEIGHT_MM + 2.5;
+      const nameY = janY + 3.5;
+      const bottomY = STICKER_HEIGHT_MM - MARGIN;
+      const nameFontSize = 2.2;
+      const truncatedName = truncateText(product.name, contentWidth, nameFontSize);
+      return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${STICKER_WIDTH_MM}mm" height="${STICKER_HEIGHT_MM}mm" viewBox="0 0 ${STICKER_WIDTH_MM} ${STICKER_HEIGHT_MM}">
+  <rect width="100%" height="100%" fill="white"/>
+  ${barcodeElements}
+  <text x="${STICKER_WIDTH_MM / 2}" y="${janY}" font-family="sans-serif" font-size="2.8" font-weight="bold" text-anchor="middle">${escapeXml(product.jan)}</text>
+  <text x="${MARGIN}" y="${nameY}" font-family="sans-serif" font-size="${nameFontSize}" text-anchor="start">${escapeXml(truncatedName)}</text>
+  ${product.size ? `<text x="${MARGIN}" y="${bottomY}" font-family="sans-serif" font-size="2.2" font-weight="bold" text-anchor="start">Size: ${escapeXml(product.size)}</text>` : ''}
+  ${product.country ? `<text x="${STICKER_WIDTH_MM - MARGIN}" y="${bottomY}" font-family="sans-serif" font-size="2.2" text-anchor="end">${escapeXml(product.country)}</text>` : ''}
+</svg>`;
+    }
+
+    async function svgToPdfBlob(svgString, widthMM, heightMM) {
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ orientation: widthMM > heightMM ? 'landscape' : 'portrait', unit: 'mm', format: [heightMM, widthMM] });
+      return new Promise((resolve) => {
+        const img = new Image();
+        const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(svgBlob);
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const scale = 4;
+          canvas.width = widthMM * scale * 3.78;
+          canvas.height = heightMM * scale * 3.78;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = 'white';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const imgData = canvas.toDataURL('image/png');
+          pdf.addImage(imgData, 'PNG', 0, 0, widthMM, heightMM);
+          URL.revokeObjectURL(url);
+          resolve(pdf.output('blob'));
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          resolve(pdf.output('blob'));
+        };
+        img.src = url;
+      });
+    }
+
+    async function generateStickerPDF(product) {
+      const svgContent = generateStickerSVG(product);
+      return await svgToPdfBlob(svgContent, STICKER_WIDTH_MM, STICKER_HEIGHT_MM);
+    }
+
+    function generateA4SheetSVG(products, page, totalPages) {
+      const escapeXml = (str) => str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      const A4_WIDTH_MM = 210, A4_HEIGHT_MM = 297, STICKERS_PER_ROW = 3, STICKERS_PER_COL = 9, STICKERS_PER_PAGE = 27;
+      const A4_MARGIN_LEFT = (A4_WIDTH_MM - STICKER_WIDTH_MM * STICKERS_PER_ROW) / 2;
+      const A4_MARGIN_TOP = (A4_HEIGHT_MM - STICKER_HEIGHT_MM * STICKERS_PER_COL) / 2;
+      const contentWidth = STICKER_WIDTH_MM - MARGIN * 2;
+      let svgContent = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${A4_WIDTH_MM}mm" height="${A4_HEIGHT_MM}mm" viewBox="0 0 ${A4_WIDTH_MM} ${A4_HEIGHT_MM}">
+  <rect width="100%" height="100%" fill="white"/>`;
+      // Grid lines
+      for (let col = 0; col <= STICKERS_PER_ROW; col++) {
+        const x = A4_MARGIN_LEFT + col * STICKER_WIDTH_MM;
+        svgContent += `<line x1="${x}" y1="${A4_MARGIN_TOP - 2}" x2="${x}" y2="${A4_MARGIN_TOP + STICKER_HEIGHT_MM * STICKERS_PER_COL + 2}" stroke="#ccc" stroke-width="0.1"/>`;
+      }
+      for (let row = 0; row <= STICKERS_PER_COL; row++) {
+        const y = A4_MARGIN_TOP + row * STICKER_HEIGHT_MM;
+        svgContent += `<line x1="${A4_MARGIN_LEFT - 2}" y1="${y}" x2="${A4_MARGIN_LEFT + STICKER_WIDTH_MM * STICKERS_PER_ROW + 2}" y2="${y}" stroke="#ccc" stroke-width="0.1"/>`;
+      }
+      // Stickers
+      for (let i = 0; i < STICKERS_PER_PAGE; i++) {
+        const productIndex = page * STICKERS_PER_PAGE + i;
+        if (productIndex >= products.length) break;
+        const product = products[productIndex];
+        const row = Math.floor(i / STICKERS_PER_ROW), col = i % STICKERS_PER_ROW;
+        const x = A4_MARGIN_LEFT + col * STICKER_WIDTH_MM, y = A4_MARGIN_TOP + row * STICKER_HEIGHT_MM;
+        svgContent += generateBarcodeElements(product.jan, contentWidth, x + MARGIN, y + BARCODE_TOP_MARGIN, BARCODE_HEIGHT_MM);
+        const janY = y + BARCODE_TOP_MARGIN + BARCODE_HEIGHT_MM + 2.5;
+        const nameY = janY + 3.5;
+        const bottomY = y + STICKER_HEIGHT_MM - MARGIN;
+        const nameFontSize = 2.2;
+        const truncatedName = truncateText(product.name, contentWidth, nameFontSize);
+        svgContent += `<text x="${x + STICKER_WIDTH_MM / 2}" y="${janY}" font-family="sans-serif" font-size="2.8" font-weight="bold" text-anchor="middle">${escapeXml(product.jan)}</text>`;
+        svgContent += `<text x="${x + MARGIN}" y="${nameY}" font-family="sans-serif" font-size="${nameFontSize}" text-anchor="start">${escapeXml(truncatedName)}</text>`;
+        if (product.size) svgContent += `<text x="${x + MARGIN}" y="${bottomY}" font-family="sans-serif" font-size="2.2" font-weight="bold" text-anchor="start">Size: ${escapeXml(product.size)}</text>`;
+        if (product.country) svgContent += `<text x="${x + STICKER_WIDTH_MM - MARGIN}" y="${bottomY}" font-family="sans-serif" font-size="2.2" text-anchor="end">${escapeXml(product.country)}</text>`;
+      }
+      svgContent += `<text x="${A4_WIDTH_MM - 10}" y="${A4_HEIGHT_MM - 5}" font-family="sans-serif" font-size="3" fill="#999" text-anchor="end">Page ${page + 1} / ${totalPages}</text>`;
+      svgContent += `</svg>`;
+      return svgContent;
+    }
+
+    async function generateA4SheetPDF(products) {
+      const { jsPDF } = window.jspdf;
+      const A4_WIDTH_MM = 210, A4_HEIGHT_MM = 297, STICKERS_PER_PAGE = 27;
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const totalPages = Math.ceil(products.length / STICKERS_PER_PAGE);
+      for (let page = 0; page < totalPages; page++) {
+        if (page > 0) pdf.addPage();
+        const svgContent = generateA4SheetSVG(products, page, totalPages);
+        await new Promise((resolve) => {
+          const img = new Image();
+          const svgBlob = new Blob([svgContent], { type: 'image/svg+xml;charset=utf-8' });
+          const url = URL.createObjectURL(svgBlob);
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const scale = 3;
+            canvas.width = A4_WIDTH_MM * scale * 3.78;
+            canvas.height = A4_HEIGHT_MM * scale * 3.78;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const imgData = canvas.toDataURL('image/png');
+            pdf.addImage(imgData, 'PNG', 0, 0, A4_WIDTH_MM, A4_HEIGHT_MM);
+            URL.revokeObjectURL(url);
+            resolve();
+          };
+          img.onerror = () => { URL.revokeObjectURL(url); resolve(); };
+          img.src = url;
+        });
+      }
+      return pdf.output('blob');
+    }
+
+    async function generateAllStickers(products, onProgress) {
+      const files = [];
+      for (let i = 0; i < products.length; i++) {
+        const product = products[i];
+        const paddedIndex = String(i + 1).padStart(3, '0');
+        const fileName = `sticker_${paddedIndex}`;
+        try {
+          const svgContent = generateStickerSVG(product);
+          const pdfBlob = await generateStickerPDF(product);
+          files.push({ name: fileName, pdfBlob, svgContent });
+          onProgress(i + 1, products.length);
+          if (i % 5 === 0) await new Promise(r => setTimeout(r, 0));
+        } catch (e) { console.error(`Error generating sticker ${i + 1}:`, e); }
+      }
+      return files;
+    }
+
+    async function downloadAllAsZip(files, onProgress) {
+      const zip = new JSZip();
+      const pdfFolder = zip.folder('pdf'), svgFolder = zip.folder('svg');
+      for (let i = 0; i < files.length; i++) {
+        pdfFolder.file(`${files[i].name}.pdf`, files[i].pdfBlob);
+        svgFolder.file(`${files[i].name}.svg`, files[i].svgContent);
+        if (onProgress) onProgress(Math.round((i + 1) / files.length * 50));
+      }
+      const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } }, (metadata) => { if (onProgress) onProgress(50 + Math.round(metadata.percent / 2)); });
+      const timestamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      saveAs(zipBlob, `stickers_${timestamp}.zip`);
+    }
+
+    function generateSampleExcel() {
+      const sampleData = [
+        ['名称', 'サイズ', 'JAN', '生産国'],
+        ['STAGE SHORTS IGNITE RED【PROモデル】', '26', '4580801163792', 'made in China'],
+        ['STAGE SHORTS IGNITE RED【PROモデル】', '28', '4580801163808', 'made in China'],
+        ['STAGE SHORTS GOLD FURY【APFモデル】', '24', '4580801163914', 'made in China'],
+        ['TRAINING TOP NAVY BLUE', 'M', '4580801163921', 'made in Vietnam'],
+        ['TRAINING TOP NAVY BLUE', 'L', '4580801163938', 'made in Vietnam'],
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(sampleData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Products');
+      ws['!cols'] = [{ wch: 40 }, { wch: 10 }, { wch: 15 }, { wch: 15 }];
+      XLSX.writeFile(wb, 'sample_products.xlsx');
+    }
+
+    // Components
+    const FileUpload = ({ onFileSelect, isLoading, onDownloadSample }) => {
+      const [isDragging, setIsDragging] = useState(false);
+      const handleDragOver = (e) => { e.preventDefault(); setIsDragging(true); };
+      const handleDragLeave = (e) => { e.preventDefault(); setIsDragging(false); };
+      const handleDrop = (e) => { e.preventDefault(); setIsDragging(false); const files = e.dataTransfer.files; if (files.length > 0) { const file = files[0]; if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) onFileSelect(file); else alert('Excelファイル（.xlsx または .xls）を選択してください。'); } };
+      const handleFileInput = (e) => { if (e.target.files && e.target.files.length > 0) onFileSelect(e.target.files[0]); };
+      return (
+        <div className="file-upload-container">
+          <div className={`file-upload-area ${isDragging ? 'dragging' : ''} ${isLoading ? 'loading' : ''}`} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}>
+            {isLoading ? (<div className="loading-spinner"><div className="spinner"></div><p>ファイルを読み込み中...</p></div>) : (<><div className="upload-icon"><svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg></div><p className="upload-text">Excelファイルをドラッグ＆ドロップ<br />または</p><label className="file-select-button">ファイルを選択<input type="file" accept=".xlsx,.xls" onChange={handleFileInput} style={{ display: 'none' }} /></label><p className="file-hint">.xlsx または .xls ファイル</p></>)}
+          </div>
+          <div className="sample-download"><button className="sample-button" onClick={onDownloadSample}><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>サンプルExcelをダウンロード</button></div>
+          <div className="column-info"><h4>必要な列構成</h4><ul><li><strong>名称</strong> - 商品名</li><li><strong>サイズ</strong> - 商品サイズ</li><li><strong>JAN</strong> - JANコード（13桁）</li><li><strong>生産国</strong> - 原産国</li></ul></div>
+        </div>
+      );
+    };
+
+    const DuplicateWarning = ({ duplicates, onContinue, onCancel }) => {
+      const totalItems = duplicates.reduce((sum, d) => sum + d.products.length, 0);
+      return (
+        <div className="duplicate-warning">
+          <div className="warning-header"><div className="warning-icon"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg></div><h3>JANコードの重複が見つかりました</h3></div>
+          <p className="warning-summary">{duplicates.length}件のJANコードで重複があります（計{totalItems}件の商品）</p>
+          <div className="duplicate-list">{duplicates.map((dup, idx) => (<div key={idx} className="duplicate-item"><div className="duplicate-jan"><strong>JAN: {dup.jan}</strong><span className="badge">{dup.products.length}件重複</span></div><ul className="duplicate-products">{dup.products.map((p, pIdx) => (<li key={pIdx}><span className="product-row">行{p.id + 1}:</span><span className="product-name">{p.name}</span>{p.size && <span className="product-size">（サイズ: {p.size}）</span>}</li>))}</ul></div>))}</div>
+          <div className="warning-actions"><button className="btn btn-secondary" onClick={onCancel}>修正して再アップロード</button><button className="btn btn-warning" onClick={onContinue}>重複があっても続行する</button></div>
+        </div>
+      );
+    };
+
+    const JANCheckSuccess = ({ count, onContinue }) => (<div className="jan-check-success"><div className="success-icon"><svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg></div><h3>JANコードチェック完了</h3><p>{count}件の商品データを読み込みました。重複はありません。</p><button className="btn btn-primary" onClick={onContinue}>次へ進む</button></div>);
+
+    const StickerPreview = ({ product }) => {
+      const barcodeElements = useMemo(() => {
+        try {
+          const pattern = generateEAN13Pattern(product.jan);
+          const barWidth = 100 / 95;
+          return pattern.split('').map((bit, idx) => { if (bit === '1') return <div key={idx} className="barcode-bar" style={{ left: `${idx * barWidth}%`, width: `${barWidth}%` }} />; return null; });
+        } catch { return <div className="barcode-error">無効なJANコード</div>; }
+      }, [product.jan]);
+      return (<div className="sticker-preview"><div className="sticker-card"><div className="barcode-container">{barcodeElements}</div><div className="jan-code">{product.jan}</div><div className="product-name">{product.name}</div><div className="bottom-row">{product.size && <span className="size">Size: {product.size}</span>}<span className="country">{product.country}</span></div></div><div className="sticker-dimensions">5cm × 3cm</div></div>);
+    };
+
+    const DataPreview = ({ products, onGenerate, onBack }) => {
+      const [currentPage, setCurrentPage] = useState(1);
+      const [searchTerm, setSearchTerm] = useState('');
+      const ITEMS_PER_PAGE = 20;
+      const filteredProducts = useMemo(() => { if (!searchTerm) return products; const term = searchTerm.toLowerCase(); return products.filter(p => p.name.toLowerCase().includes(term) || p.jan.includes(term) || p.size.toLowerCase().includes(term) || p.country.toLowerCase().includes(term)); }, [products, searchTerm]);
+      const totalPages = Math.ceil(filteredProducts.length / ITEMS_PER_PAGE);
+      const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+      const displayedProducts = filteredProducts.slice(startIndex, startIndex + ITEMS_PER_PAGE);
+      return (
+        <div className="data-preview">
+          <div className="preview-header"><h3>データプレビュー</h3><span className="stat-badge"><strong>{products.length}</strong>件の商品</span></div>
+          <div className="search-bar"><input type="text" placeholder="商品名、JANコード、サイズで検索..." value={searchTerm} onChange={e => { setSearchTerm(e.target.value); setCurrentPage(1); }} />{searchTerm && <span className="search-result-count">{filteredProducts.length}件見つかりました</span>}</div>
+          <div className="table-container"><table className="data-table"><thead><tr><th className="col-no">#</th><th className="col-name">名称</th><th className="col-size">サイズ</th><th className="col-jan">JAN</th><th className="col-country">生産国</th></tr></thead><tbody>{displayedProducts.map((product, idx) => (<tr key={product.id}><td className="col-no">{startIndex + idx + 1}</td><td className="col-name" title={product.name}>{product.name}</td><td className="col-size">{product.size}</td><td className="col-jan"><code>{product.jan}</code></td><td className="col-country">{product.country}</td></tr>))}</tbody></table></div>
+          {totalPages > 1 && (<div className="pagination"><button className="page-btn" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>«</button><button className="page-btn" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>‹</button><span className="page-info">{currentPage} / {totalPages}</span><button className="page-btn" disabled={currentPage === totalPages} onClick={() => setCurrentPage(p => p + 1)}>›</button><button className="page-btn" disabled={currentPage === totalPages} onClick={() => setCurrentPage(totalPages)}>»</button></div>)}
+          <div className="preview-actions"><button className="btn btn-secondary" onClick={onBack}>戻る</button><button className="btn btn-primary" onClick={onGenerate}>ステッカーを生成する<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg></button></div>
+        </div>
+      );
+    };
+
+    const GenerationProgress = ({ progress }) => {
+      const percentage = Math.round((progress.current / progress.total) * 100);
+      return (
+        <div className="generation-progress">
+          <div className="progress-header"><h3>{progress.status === 'generating' && 'ステッカーを生成中...'}{progress.status === 'completed' && '生成完了'}{progress.status === 'error' && 'エラーが発生しました'}</h3></div>
+          <div className="progress-container"><div className="progress-bar"><div className={`progress-fill ${progress.status}`} style={{ width: `${percentage}%` }} /></div><div className="progress-text"><span className="progress-count">{progress.current} / {progress.total}</span><span className="progress-percentage">{percentage}%</span></div></div>
+          {progress.status === 'generating' && (<div className="progress-animation"><div className="spinner"></div><p>PDFとSVGファイルを生成しています...</p></div>)}
+          {progress.status === 'completed' && (<div className="progress-complete"><div className="complete-icon"><svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" /><polyline points="22 4 12 14.01 9 11.01" /></svg></div><p>全{progress.total}枚のステッカー生成が完了しました</p></div>)}
+        </div>
+      );
+    };
+
+    const DownloadPanel = ({ products, files, onReset }) => {
+      const [zipProgress, setZipProgress] = useState(null);
+      const [a4Loading, setA4Loading] = useState(false);
+      const handleDownloadZip = async () => { setZipProgress(0); try { await downloadAllAsZip(files, setZipProgress); } catch (e) { alert('ZIPファイルのダウンロードに失敗しました。'); } setZipProgress(null); };
+      const handleDownloadA4 = async () => { setA4Loading(true); try { const pdfBlob = await generateA4SheetPDF(products); const timestamp = new Date().toISOString().slice(0, 10).replace(/-/g, ''); saveAs(pdfBlob, `stickers_a4sheet_${timestamp}.pdf`); } catch (e) { alert('A4シートの生成に失敗しました。'); } setA4Loading(false); };
+      const handleSinglePDF = (idx) => saveAs(files[idx].pdfBlob, `${files[idx].name}.pdf`);
+      const handleSingleSVG = (idx) => { const blob = new Blob([files[idx].svgContent], { type: 'image/svg+xml' }); saveAs(blob, `${files[idx].name}.svg`); };
+      return (
+        <div className="download-panel">
+          <div className="download-header"><h3>ダウンロード</h3><p className="download-summary">{files.length}枚のステッカーが生成されました</p></div>
+          <div className="download-options">
+            <div className="download-card main-download"><div className="card-icon"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg></div><div className="card-content"><h4>一括ダウンロード（ZIP）</h4><p>全PDFとSVGファイルをZIP形式でダウンロード<br /><small>pdf/フォルダとsvg/フォルダに分かれています</small></p></div><button className="btn btn-primary" onClick={handleDownloadZip} disabled={zipProgress !== null}>{zipProgress !== null ? <><span className="btn-spinner"></span>{zipProgress}%</> : 'ZIPをダウンロード'}</button></div>
+            <div className="download-card"><div className="card-icon"><svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="9" y1="21" x2="9" y2="9" /></svg></div><div className="card-content"><h4>A4シートPDF</h4><p>校正印刷用のA4シート形式<br /><small>1ページに27枚（3列×9行）配置</small></p></div><button className="btn btn-secondary" onClick={handleDownloadA4} disabled={a4Loading}>{a4Loading ? <><span className="btn-spinner"></span>生成中...</> : 'A4シートをダウンロード'}</button></div>
+          </div>
+          <div className="individual-downloads"><h4>個別ダウンロード</h4><div className="file-list">{files.slice(0, 50).map((file, idx) => (<div key={idx} className="file-item"><div className="file-info"><span className="file-name">{file.name}</span><span className="file-product">{products[idx]?.name}</span></div><div className="file-actions"><button className="btn btn-sm btn-outline" onClick={() => handleSinglePDF(idx)}>PDF</button><button className="btn btn-sm btn-outline" onClick={() => handleSingleSVG(idx)}>SVG</button></div></div>))}{files.length > 50 && <div className="file-list-note"><p>...他{files.length - 50}件。一括ダウンロード（ZIP）をご利用ください。</p></div>}</div></div>
+          <div className="download-footer"><button className="btn btn-text" onClick={onReset}><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10" /><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" /></svg>新しいファイルをアップロード</button></div>
+        </div>
+      );
+    };
+
+    // Main App
+    function App() {
+      const [step, setStep] = useState('upload');
+      const [products, setProducts] = useState([]);
+      const [duplicates, setDuplicates] = useState([]);
+      const [isLoading, setIsLoading] = useState(false);
+      const [error, setError] = useState(null);
+      const [progress, setProgress] = useState({ current: 0, total: 0, status: 'idle' });
+      const [generatedFiles, setGeneratedFiles] = useState([]);
+
+      const handleFileSelect = useCallback(async (file) => { setIsLoading(true); setError(null); try { const parsedProducts = await parseExcelFile(file); setProducts(parsedProducts); setDuplicates(checkDuplicateJAN(parsedProducts)); setStep('check'); } catch (err) { setError(err.message || '不明なエラーが発生しました'); } finally { setIsLoading(false); } }, []);
+      const handleGenerate = useCallback(async () => { setStep('generate'); setProgress({ current: 0, total: products.length, status: 'generating' }); try { const files = await generateAllStickers(products, (current, total) => { setProgress({ current, total, status: 'generating' }); }); setGeneratedFiles(files); setProgress({ current: products.length, total: products.length, status: 'completed' }); setTimeout(() => setStep('download'), 1500); } catch (err) { setProgress({ current: 0, total: products.length, status: 'error', message: err.message }); } }, [products]);
+      const handleReset = useCallback(() => { setStep('upload'); setProducts([]); setDuplicates([]); setError(null); setProgress({ current: 0, total: 0, status: 'idle' }); setGeneratedFiles([]); }, []);
+
+      const steps = [{ key: 'upload', label: 'アップロード' }, { key: 'check', label: 'チェック' }, { key: 'preview', label: 'プレビュー' }, { key: 'generate', label: '生成' }, { key: 'download', label: 'ダウンロード' }];
+      const currentIndex = steps.findIndex(s => s.key === step);
+
+      const renderContent = () => {
+        switch (step) {
+          case 'upload': return (<><FileUpload onFileSelect={handleFileSelect} isLoading={isLoading} onDownloadSample={generateSampleExcel} />{error && (<div className="error-message"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg><pre>{error}</pre></div>)}</>);
+          case 'check': return duplicates.length > 0 ? <DuplicateWarning duplicates={duplicates} onContinue={() => setStep('preview')} onCancel={handleReset} /> : <JANCheckSuccess count={products.length} onContinue={() => setStep('preview')} />;
+          case 'preview': return (<div className="preview-layout"><div className="preview-main"><DataPreview products={products} onGenerate={handleGenerate} onBack={handleReset} /></div>{products.length > 0 && (<div className="preview-sidebar"><h4>ステッカープレビュー</h4><StickerPreview product={products[0]} /><p className="preview-note">※ 実際のステッカーはPDF/SVG形式で出力されます</p></div>)}</div>);
+          case 'generate': return <GenerationProgress progress={progress} />;
+          case 'download': return <DownloadPanel products={products} files={generatedFiles} onReset={handleReset} />;
+          default: return null;
+        }
+      };
+
+      return (
+        <div className="app">
+          <header className="app-header"><h1>商品ステッカー自動生成</h1><p className="app-subtitle">Excelファイルから商品ステッカー（5cm × 3cm）を自動生成</p></header>
+          <main className="app-main">
+            <div className="step-indicator">{steps.map((s, idx) => (<React.Fragment key={s.key}><div className={`step ${idx <= currentIndex ? 'active' : ''} ${idx < currentIndex ? 'completed' : ''}`}><div className="step-number">{idx < currentIndex ? (<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>) : idx + 1}</div><div className="step-label">{s.label}</div></div>{idx < steps.length - 1 && <div className="step-connector" />}</React.Fragment>))}</div>
+            <div className="content-area">{renderContent()}</div>
+          </main>
+          <footer className="app-footer"><p>商品ステッカー自動生成システム v1.0</p></footer>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
